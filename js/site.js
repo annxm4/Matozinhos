@@ -29,12 +29,17 @@
     if (S.checkin) fatos.push(['Entrada', S.checkin]);
     if (S.checkout) fatos.push(['Saída', S.checkout]);
     if (D.precos.minNoites > 1) fatos.push(['Estadia mínima', C.estadiaTxt(D, D.precos.minNoites)]);
-    S.comodidades.slice(0, Math.max(0, 4 - fatos.length)).forEach((c) => fatos.push([c.icone, c.nome]));
-    $('#fatos').innerHTML = fatos.map(([a, b]) => `<li><span>${esc(a)}</span><strong>${esc(b)}</strong></li>`).join('');
+    // Texto longo (ex.: capacidade) ocupa a linha inteira; as comodidades completam a grade sem deixar buraco.
+    const largo = (t) => String(t).trim().length > 16;
+    const vagas = () => fatos.reduce((s, [, b]) => s + (largo(b) ? 2 : 1), 0);
+    const reais = fatos.length;
+    for (const c of S.comodidades) { if (vagas() >= 4) break; if (!largo(c.nome)) fatos.push([c.icone, c.nome]); }
+    if (vagas() % 2 && fatos.length > reais) fatos.pop();
+    $('#fatos').innerHTML = fatos.map(([a, b], i) => `<li class="${[largo(b) && 'largo', i >= reais && 'item'].filter(Boolean).join(' ')}"><span>${esc(a)}</span><strong>${esc(String(b).trim())}</strong></li>`).join('');
 
     $('#listaComodidades').innerHTML = S.comodidades.map((c) => `
-      <li><span class="ico" aria-hidden="true">${esc(c.icone)}</span>
-      <div><strong>${esc(c.nome)}</strong>${c.detalhe ? `<small>${esc(c.detalhe)}</small>` : ''}</div></li>`).join('');
+      <li${detalhe(c.detalhe).split('<br>').length > 1 ? ' class="largo"' : ''}><span class="ico" aria-hidden="true">${esc(c.icone)}</span>
+      <div><strong>${esc(c.nome)}</strong>${detalhe(c.detalhe)}</div></li>`).join('');
 
     galeria();
 
@@ -58,6 +63,12 @@
     const topo = $('#topo');
     const rolar = () => topo.classList.toggle('solido', window.scrollY > 40);
     window.addEventListener('scroll', rolar, { passive: true }); rolar();
+  }
+
+  // Detalhe da comodidade: quebra em linhas em "|", quebra de linha ou 3+ espaços (ex.: um quarto por linha).
+  function detalhe(t) {
+    const linhas = String(t || '').split(/\n|\s*\|\s*|\s{3,}/).map((x) => x.replace(/\s+/g, ' ').replace(/\s+:/g, ':').trim()).filter(Boolean);
+    return linhas.length ? `<small>${linhas.map(esc).join('<br>')}</small>` : '';
   }
 
   /* ---------- Fotos ---------- */
