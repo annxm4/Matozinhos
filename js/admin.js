@@ -62,7 +62,8 @@
       _d: { nome: r.nome, telefone: r.telefone, valor: r.total, sinal: r.valor_pago },
     })));
   }
-  const ocupacaoGeral = (ignorar) => C.ocupacao({ reservas: todas() }, ignorar, !!D.precos.bloquearSaida);
+  const ocupacaoGeral = (ignorar) => C.ocupacao({ reservas: todas() }, ignorar, !!D.precos.bloquearSaida, C.porDia(D));
+  const estadia = (inicio, fim) => C.estadiaTxt(D, C.qtdDias(D, inicio, fim));
   async function salvar() {
     const out = JSON.parse(JSON.stringify(D, (k, v) => (k === '_d' ? undefined : v)));
     for (let i = 0; i < D.reservas.length; i++) out.reservas[i].priv = await cifrar(D.reservas[i]._d || {});
@@ -191,6 +192,7 @@
     if (el.dataset.tipo === 'linhas') v = v.split('\n').map((x) => x.trim()).filter(Boolean);
     if (el.dataset.tipo === 'bool') v = el.checked;
     definir(D, k, v); marcar();
+    if (k === 'precos.cobranca') desenhar();
     if (/^site\.(mapa|endereco|cidade)$/.test(k)) { clearTimeout(previaMapa.t); previaMapa.t = setTimeout(previaMapa, 700); }
   });
   function previaMapa() {
@@ -237,7 +239,7 @@
       <button type="button" class="bt bt-liso" data-a="mes" data-n="1" aria-label="Próximo mês">›</button></div>
       <div class="cal-grade">${C.DIAS_C.map((x) => `<i>${x}</i>`).join('')}${cel}</div>
       <p class="leg"><span class="p st-confirmada"></span>Confirmada <span class="p st-pendente"></span>Pendente
-      <span class="p st-bloqueio"></span>Bloqueio ${D.precos.bloquearSaida ? '<span class="p st-limpeza"></span>Limpeza (dia da saída) ' : ''}<span class="p esp-feriado"></span>Feriado / especial</p></div>`;
+      <span class="p st-bloqueio"></span>Bloqueio ${D.precos.bloquearSaida ? '<span class="p st-limpeza"></span>Limpeza ' : ''}<span class="p esp-feriado"></span>Feriado / especial</p></div>`;
   }
 
   // Atualiza os dias sem trocar os botões: trocar o elemento no meio de um toque faria o clique se perder.
@@ -298,6 +300,10 @@
       if (!confirm('Trocar o texto atual pelo modelo padrão? O que você escreveu no modelo será perdido.')) return;
       D.contrato.modelo = C.CONTRATO_PADRAO; marcar(); desenhar();
     },
+    contratoPorDia() {
+      D.contrato.modelo = String(D.contrato.modelo || '').replace(/\{noites\}\s*noite\(s\)/g, '{estadia}').replace(/\{noites\}/g, '{estadia}');
+      marcar(); desenhar(); toast('Modelo ajustado. Confira o texto e salve.');
+    },
     onCancelar(d) { acaoOnline(d.id, 'cancelar', 'Cancelar esta reserva? As datas voltam a ficar livres. O estorno, se houver, é feito no app da InfinitePay.'); },
 
     addFeriado() { D.feriados.push({ data: C.hoje(), nome: '', preco: null }); marcar(); desenhar(); },
@@ -330,13 +336,13 @@
   /* ---------- Reservas ---------- */
   const ROT = { confirmada: 'Confirmada', pendente: 'Pendente', bloqueio: 'Bloqueio' };
   function cartaoReserva(r) {
-    const d = r._d || {}, n = C.noites(r.inicio, r.fim), c = CONTRATOS.get(r.id);
+    const d = r._d || {}, c = CONTRATOS.get(r.id);
     const tel = (d.telefone || '').replace(/\D/g, '');
     const falta = d.valor != null && d.sinal != null ? d.valor - d.sinal : null;
     return `<li class="res st-${r.status}">
       <div><strong>${r.status === 'bloqueio' ? 'Bloqueio' : esc(d.nome || 'Sem nome')}</strong>
         <span class="selo">${ROT[r.status]}</span>
-        <p>${C.dataLonga(r.inicio)} → ${C.dataLonga(r.fim)} · ${n} noite${n > 1 ? 's' : ''}</p>
+        <p>${C.dataLonga(r.inicio)} → ${C.dataLonga(r.fim)} · ${estadia(r.inicio, r.fim)}</p>
         ${d.valor != null ? `<p>${C.moeda(d.valor)}${d.sinal ? ` · sinal ${C.moeda(d.sinal)}` : ''}${falta > 0 ? ` · falta ${C.moeda(falta)}` : ''}</p>` : ''}
         ${d.obs ? `<p class="obs">${esc(d.obs)}</p>` : ''}
         ${r.status !== 'bloqueio' ? contratoInfo(c) : ''}</div>
@@ -386,13 +392,13 @@
   const ROT_ON = { aguardando: 'Aguardando pagamento', confirmada: 'Paga', conflito: 'Conflito de datas', cancelada: 'Cancelada', expirada: 'Não pagou' };
   const MODO_ON = { sinal: 'sinal', caucao: 'caução', integral: 'valor total' };
   function cartaoOnline(r) {
-    const n = C.noites(r.inicio, r.fim), tel = (r.telefone || '').replace(/\D/g, '');
+    const tel = (r.telefone || '').replace(/\D/g, '');
     const falta = r.modo === 'caucao' ? r.total : Math.max(0, r.total - r.valor_pago);
     const pg = r.pagamento ? ` · ${r.pagamento.capture_method === 'pix' ? 'Pix' : 'cartão'}${r.pagamento.installments > 1 ? ' ' + r.pagamento.installments + 'x' : ''}` : '';
     const ativa = ['aguardando', 'confirmada', 'conflito'].includes(r.status);
     return `<li class="res on-${r.status}" id="on-${r.id}">
       <div><strong>${esc(r.nome)}</strong> <span class="selo">${ROT_ON[r.status] || r.status}</span> <span class="selo">${esc(r.codigo)}</span>
-        <p>${C.dataLonga(r.inicio)} → ${C.dataLonga(r.fim)} · ${n} noite${n > 1 ? 's' : ''}${r.hospedes ? ` · ${r.hospedes} pessoas` : ''}</p>
+        <p>${C.dataLonga(r.inicio)} → ${C.dataLonga(r.fim)} · ${estadia(r.inicio, r.fim)}${r.hospedes ? ` · ${r.hospedes} pessoas` : ''}</p>
         <p>Total ${C.moeda(r.total)} · ${MODO_ON[r.modo]} ${C.moeda(r.valor_cobrado)} · pago ${C.moeda(r.valor_pago)}${pg}${falta > 0 && r.status !== 'cancelada' ? ` · falta ${C.moeda(falta)}` : ''}</p>
         ${r.email ? `<p>${esc(r.email)}</p>` : ''}
         ${r.obs ? `<p class="obs">${esc(r.obs)}</p>` : ''}
@@ -459,7 +465,7 @@
     $('#rTitulo').textContent = r ? 'Editar reserva' : (status === 'bloqueio' ? 'Bloquear datas' : 'Nova reserva');
     $('#rStatus').value = r ? r.status : (status || 'confirmada');
     $('#rInicio').value = r ? r.inicio : (inicio || '');
-    $('#rFim').value = r ? r.fim : (inicio ? C.addDias(inicio, 1) : '');
+    $('#rFim').value = r ? r.fim : (inicio ? (C.porDia(D) ? inicio : C.addDias(inicio, 1)) : '');
     $('#rNome').value = d.nome || ''; $('#rTel').value = d.telefone || '';
     $('#rValor').value = d.valor != null ? d.valor : ''; $('#rSinal').value = d.sinal != null ? d.sinal : '';
     $('#rObs').value = d.obs || '';
@@ -471,9 +477,9 @@
     const a = $('#rInicio').value, b = $('#rFim').value;
     $('#rHospede').hidden = $('#rStatus').value === 'bloqueio';
     let t = '';
-    if (a && b && a < b) {
+    if (C.datasValidas(D, a, b)) {
       const o = C.orcamento(D, a, b);
-      t = `${o.n} noite${o.n > 1 ? 's' : ''}. ` + (o.consulta ? 'Há noites sem preço na tabela.'
+      t = `${C.estadiaTxt(D, o.n)}. ` + (o.consulta ? `Há ${C.unidade(D, 2)} sem preço na tabela.`
         : `Pela tabela: ${C.moeda(o.total)}${o.limpeza ? ' (com limpeza)' : ''}. <button type="button" class="link" id="rUsar" data-v="${o.total}">Usar este valor</button>`);
     }
     $('#rTabela').innerHTML = t;
@@ -484,12 +490,12 @@
   $('#fReserva').addEventListener('submit', async (e) => {
     e.preventDefault();
     const a = $('#rInicio').value, b = $('#rFim').value, st = $('#rStatus').value;
-    if (!(a < b)) { $('#rErro').textContent = 'A saída precisa ser depois da entrada.'; return; }
+    if (!C.datasValidas(D, a, b)) { $('#rErro').textContent = C.porDia(D) ? 'A saída não pode ser antes da entrada.' : 'A saída precisa ser depois da entrada.'; return; }
     const ocup = ocupacaoGeral(editando && editando.id);
     // Bloqueio de uso próprio não precisa de dia de limpeza; reservas, sim (quando a opção está ligada).
-    const choque = C.conflito(ocup, a, b, st !== 'bloqueio' && !!D.precos.bloquearSaida);
+    const choque = C.conflito(ocup, a, b, st !== 'bloqueio' && !!D.precos.bloquearSaida, C.porDia(D));
     if (choque) {
-      $('#rErro').textContent = ocup.limpeza.has(choque) || choque === b
+      $('#rErro').textContent = ocup.limpeza.has(choque) || choque > C.ultimoDia(a, b, C.porDia(D))
         ? `O dia ${C.brData(choque)} é dia de limpeza (saída de uma reserva e entrada de outra no mesmo dia). Escolha outras datas ou desligue a opção em Preços.`
         : `O dia ${C.brData(choque)} já está ocupado por outra reserva.`;
       return;
@@ -531,11 +537,11 @@
   function abrirContrato(r) {
     if (!r) return;
     contratoDe = r;
-    const d = r._d || {}, c = CONTRATOS.get(r.id), n = C.noites(r.inicio, r.fim);
+    const d = r._d || {}, c = CONTRATOS.get(r.id);
     if (!String(D.contrato.modelo || '').trim()) return toast('Preencha o modelo do contrato em Preços → Contrato de locação.', true);
     $('#cTitulo').textContent = c ? 'Atualizar contrato' : 'Gerar contrato';
     $('#cSalvar').textContent = c ? 'Atualizar contrato' : 'Gerar contrato';
-    $('#cDatas').textContent = `${C.dataLonga(r.inicio)} → ${C.dataLonga(r.fim)} · ${n} noite${n > 1 ? 's' : ''}. Para mudar as datas, edite a reserva antes.`;
+    $('#cDatas').textContent = `${C.dataLonga(r.inicio)} → ${C.dataLonga(r.fim)} · ${estadia(r.inicio, r.fim)}. Para mudar as datas, edite a reserva antes.`;
     $('#cNome').value = d.nome || ''; $('#cTel').value = d.telefone || '';
     $('#cEmail').value = d.email || ''; $('#cHosp').value = d.hospedes || '';
     $('#cTotal').value = d.valor != null ? d.valor : ''; $('#cPago').value = d.sinal != null ? d.sinal : '';
@@ -574,22 +580,38 @@
     const fer = D.feriados.map((f, i) => ({ f, i })).filter((x) => x.f.data >= hoje || !x.f.data);
     const passados = D.feriados.length - fer.length;
     const datas = Object.keys(P.datas).sort();
+    const porDia = C.porDia(D), un = C.unidade(D, 7);
+    const modeloNoites = porDia && /\{noites\}/.test(D.contrato.modelo || '') && !/\{(estadia|diarias)\}/.test(D.contrato.modelo || '');
     return `<div class="cab"><h1>Preços</h1></div>
     <section class="bloco"><h2>Diária por dia da semana</h2>
-      <p class="dica">Valor da noite que começa em cada dia. Deixe 0 para aparecer “consulte” no site.</p>
+      <p class="dica">${porDia ? 'Valor de cada dia de uso.' : 'Valor da noite que começa em cada dia.'} Deixe 0 para aparecer “consulte” no site.</p>
       <div class="semana">${ordem.map((i) => `<label>${C.DIAS[i]}${campoNum('precos.diasSemana.' + i, P.diasSemana[i])}</label>`).join('')}</div>
+    </section>
+
+    <section class="bloco"><h2>Forma de cobrança</h2>
+      <label>Como contar a estadia
+        <select data-k="precos.cobranca">
+          <option value="noite" ${porDia ? '' : 'selected'}>Por noite: sexta a domingo = 2 diárias (sexta e sábado)</option>
+          <option value="dia" ${porDia ? 'selected' : ''}>Por dia: sexta a domingo = 3 diárias (sexta, sábado e domingo)</option>
+        </select></label>
+      <p class="dica">${porDia
+        ? 'Cada dia do calendário é uma diária, com o dia da entrada e o dia da saída inclusive; o dia da saída fica ocupado e o cliente pode reservar um dia só. Vale também para bloqueios. Ajuste os horários de entrada e saída (aba Textos), a política de cancelamento e o modelo do contrato.'
+        : 'A estadia conta as noites: o dia da saída fica livre para outra entrada (ou para limpeza, com a opção abaixo).'}
+        Reservas já feitas mantêm o valor; mudar a forma de cobrança muda só os dias que elas ocupam no calendário.</p>
     </section>
 
     <section class="bloco"><h2>Semana, taxas e estadia mínima</h2>
       <div class="g4">
-        <label>Pacote de 7 noites (R$)${campoNum('precos.semanal', P.semanal)}</label>
+        <label>Pacote de 7 ${un} (R$)${campoNum('precos.semanal', P.semanal)}</label>
         <label>Taxa de limpeza (R$)${campoNum('precos.limpeza', P.limpeza)}</label>
         <label>Caução (R$)${campoNum('precos.caucao', P.caucao)}</label>
-        <label>Mínimo de noites<input type="number" min="1" step="1" data-tipo="num" data-k="precos.minNoites" value="${P.minNoites}"></label>
+        <label>Mínimo de ${un}<input type="number" min="1" step="1" data-tipo="num" data-k="precos.minNoites" value="${P.minNoites}"></label>
       </div>
-      <p class="dica">O pacote semanal vale a cada 7 noites seguidas quando sai mais barato que as diárias, e não se aplica a estadias que pegam um período especial. Use 0 para desligar.</p>
-      <label class="chk"><input type="checkbox" data-tipo="bool" data-k="precos.bloquearSaida" ${P.bloquearSaida ? 'checked' : ''}> Bloquear o dia da saída para limpeza</label>
-      <p class="dica">Ligado: o dia em que o hóspede sai fica ocupado no calendário e ninguém pode entrar nesse dia. O preço continua contando só as noites (sexta a domingo = 2 diárias, com o domingo bloqueado para a limpeza). Bloqueios de uso próprio não ganham dia de limpeza.</p>
+      <p class="dica">O pacote semanal vale a cada 7 ${un} seguidas quando sai mais barato que as diárias, e não se aplica a estadias que pegam um período especial. Use 0 para desligar.</p>
+      <label class="chk"><input type="checkbox" data-tipo="bool" data-k="precos.bloquearSaida" ${P.bloquearSaida ? 'checked' : ''}> ${porDia ? 'Bloquear o dia seguinte à saída para limpeza' : 'Bloquear o dia da saída para limpeza'}</label>
+      <p class="dica">${porDia
+        ? 'Ligado: o dia seguinte à saída fica ocupado e ninguém entra nele (sexta a domingo = 3 diárias, com a segunda bloqueada para a limpeza). Desligado: a limpeza é feita depois da saída e a próxima entrada pode ser no dia seguinte.'
+        : 'Ligado: o dia em que o hóspede sai fica ocupado no calendário e ninguém pode entrar nesse dia. O preço continua contando só as noites (sexta a domingo = 2 diárias, com o domingo bloqueado para a limpeza).'} Bloqueios de uso próprio não ganham dia de limpeza.</p>
     </section>
 
     <section class="bloco"><h2>Reserva online (InfinitePay)</h2>
@@ -630,6 +652,7 @@
       ${D.contrato.ativo && (!D.contrato.locadorNome || !D.contrato.locadorDocumento) ? '<p class="dica alerta">Preencha seu nome e CPF/CNPJ: eles entram no contrato como locador.</p>' : ''}
       <label>Modelo do contrato
         <textarea rows="16" class="modelo-contrato" data-k="contrato.modelo">${esc(D.contrato.modelo)}</textarea></label>
+      ${modeloNoites ? '<p class="dica alerta">A cobrança está por dia, mas o modelo do contrato ainda conta noites (<code>{noites}</code>). Use <code>{estadia}</code>: ele mostra as diárias e explica que o dia da entrada e o da saída são cobrados inteiros. <button type="button" class="link" data-a="contratoPorDia">Trocar no modelo</button></p>' : ''}
       <div class="acoes"><button type="button" class="bt bt-liso" data-a="restaurarContrato">Restaurar modelo padrão</button></div>
       <details class="variaveis"><summary>Campos que o site preenche sozinho</summary>
         <ul>${Object.entries(C.CONTRATO_VARIAVEIS).map(([k, t]) => `<li><code>{${k}}</code> ${esc(t)}</li>`).join('')}</ul></details>
@@ -659,13 +682,13 @@
         <label>De<input type="date" data-k="precos.periodos.${i}.inicio" value="${esc(p.inicio)}"></label>
         <label>Até<input type="date" data-k="precos.periodos.${i}.fim" value="${esc(p.fim)}"></label>
         <label>Diária (R$)${campoNum(`precos.periodos.${i}.preco`, p.preco)}</label>
-        <label>Mín. noites<input type="number" min="1" step="1" data-tipo="num" data-k="precos.periodos.${i}.minNoites" value="${p.minNoites || 1}"></label>
+        <label>Mín. ${un}<input type="number" min="1" step="1" data-tipo="num" data-k="precos.periodos.${i}.minNoites" value="${p.minNoites || 1}"></label>
         <button type="button" class="bt bt-x" data-a="delPeriodo" data-i="${i}" aria-label="Remover">×</button></div>`).join('')}</div>
       <div class="acoes"><button type="button" class="bt bt-liso" data-a="addPeriodo">+ Período especial</button></div>
     </section>
 
     <section class="bloco"><h2>Conferir e ajustar por data</h2>
-      <p class="dica">O calendário mostra o preço final de cada noite. Toque em um dia para definir um preço só para aquela data.</p>
+      <p class="dica">O calendário mostra o preço final de cada ${porDia ? 'dia' : 'noite'}. Toque em um dia para definir um preço só para aquela data.</p>
       ${calendario()}
       ${datas.length ? `<ul class="fichas">${datas.map((d) => `<li>${C.brData(d)} · ${C.moeda(P.datas[d])}
         <button type="button" data-a="delData" data-d="${d}" aria-label="Remover preço de ${C.brData(d)}">×</button></li>`).join('')}</ul>` : ''}

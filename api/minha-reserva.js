@@ -29,6 +29,7 @@ export default rota(async (req, res) => {
   const total = Number(r.total), pago = Number(r.valor_pago);
   enviar(res, 200, {
     codigo: r.codigo, status: st, inicio: r.inicio, fim: r.fim, noites: C.noites(r.inicio, r.fim),
+    estadia: C.estadiaTxt(D, C.qtdDias(D, r.inicio, r.fim)), porDia: C.porDia(D),
     nome: r.nome, hospedes: r.hospedes, modo: r.modo,
     total, valorCobrado: Number(r.valor_cobrado), valorPago: pago,
     restante: r.modo === 'caucao' ? total : Math.max(0, total - pago),

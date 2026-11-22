@@ -75,7 +75,8 @@
     locatario_email: 'E-mail do locatário', locador_nome: 'Nome do proprietário', locador_documento: 'CPF/CNPJ do proprietário',
     imovel: 'Nome do imóvel', imovel_endereco: 'Endereço do imóvel', cidade: 'Cidade', capacidade: 'Capacidade',
     hospedes: 'Número de hóspedes', entrada: 'Data de entrada', saida: 'Data de saída', checkin: 'Horário de entrada',
-    checkout: 'Horário de saída', noites: 'Noites', valor_total: 'Valor total', valor_pago: 'Valor já pago',
+    checkout: 'Horário de saída', noites: 'Noites', diarias: 'Diárias cobradas',
+    estadia: 'Estadia (diárias ou noites, com a regra de cobrança)', valor_total: 'Valor total', valor_pago: 'Valor já pago',
     valor_restante: 'Valor a pagar', forma_pagamento: 'Forma de pagamento', caucao: 'Valor da caução',
     politica: 'Política de cancelamento', regras: 'Regras da casa', data: 'Data da assinatura',
   };
@@ -92,7 +93,7 @@ CLÁUSULA 1 – DO IMÓVEL
 O objeto deste contrato é o imóvel {imovel}, localizado em {imovel_endereco}, entregue mobiliado e em perfeitas condições de uso, destinado exclusivamente à hospedagem e ao lazer do LOCATÁRIO e de seus acompanhantes.
 
 CLÁUSULA 2 – DO PERÍODO
-A locação vale de {entrada}, com entrada a partir das {checkin}, até {saida}, com saída até as {checkout}, totalizando {noites} noite(s). A permanência além do horário de saída sem autorização do LOCADOR será cobrada como diária adicional.
+A locação vale de {entrada}, com entrada a partir das {checkin}, até {saida}, com saída até as {checkout}, totalizando {estadia}. A permanência além do horário de saída sem autorização do LOCADOR será cobrada como diária adicional.
 
 CLÁUSULA 3 – DOS HÓSPEDES
 O imóvel será ocupado por até {hospedes} pessoa(s), respeitada a capacidade máxima do imóvel. A presença de pessoas além do combinado depende de autorização prévia do LOCADOR e pode gerar cobrança adicional.
@@ -169,6 +170,7 @@ Fica eleito o foro da comarca do imóvel para resolver qualquer questão relacio
         limpeza: 0,
         caucao: 0,
         minNoites: 1,
+        cobranca: 'noite',    // 'noite': cobra as noites (sexta a domingo = 2) | 'dia': cobra cada dia, entrada e saída inclusive (= 3)
         bloquearSaida: false, // dia da saída fica ocupado para limpeza (ninguém entra no dia em que outro sai)
         periodos: [], // { id, nome, inicio, fim, preco, minNoites }
         datas: {},    // { 'AAAA-MM-DD': preço }
@@ -224,7 +226,7 @@ Fica eleito o foro da comarca do imóvel para resolver qualquer questão relacio
     return out;
   };
 
-  // Preço da noite que começa na data informada.
+  // Preço da noite que começa na data informada (no modo dia, a diária daquele dia).
   // Prioridade: preço da data > período especial > feriado > dia da semana.
   C.precoNoite = (D, data) => {
     const P = D.precos;
@@ -240,29 +242,48 @@ Fica eleito o foro da comarca do imóvel para resolver qualquer questão relacio
     return { valor: P.diasSemana[C.dow(data)] || 0, tipo: 'semana', rotulo: C.DIAS[C.dow(data)] };
   };
 
-  // Noites ocupadas: da entrada até a véspera da saída. Com "bloquear dia da saída" (precos.bloquearSaida),
-  // o dia da saída de cada reserva também fica ocupado (limpeza): ninguém entra no dia em que outro sai.
+  /* ---------- Forma de cobrança ----------
+     'noite' (padrão): a estadia ocupa e cobra da entrada até a véspera da saída (sexta a domingo = 2 noites).
+     'dia': cada dia do calendário é uma diária, o dia da entrada e o da saída inclusive (sexta a domingo = 3
+     diárias, e o domingo fica ocupado). Pode ser um dia só (entrada = saída). Vale também para bloqueios. */
+  C.porDia = (D) => !!(D && D.precos && D.precos.cobranca === 'dia');
+  // Último dia ocupado pela estadia.
+  C.ultimoDia = (inicio, fim, porDia) => (porDia ? fim : C.addDias(fim, -1));
+  C.datasValidas = (D, inicio, fim) => !!inicio && !!fim && (C.porDia(D) ? inicio <= fim : inicio < fim);
+  // Quantidade cobrada: diárias (modo dia) ou noites.
+  C.qtdDias = (D, inicio, fim) => C.noites(inicio, fim) + (C.porDia(D) ? 1 : 0);
+  C.unidade = (D, n) => (C.porDia(D) ? (n === 1 ? 'diária' : 'diárias') : (n === 1 ? 'noite' : 'noites'));
+  C.estadiaTxt = (D, n) => `${n} ${C.unidade(D, n)}`;
+
+  // Dias ocupados: da entrada até o último dia (ver C.ultimoDia). Com "bloquear dia da saída" (precos.bloquearSaida),
+  // o dia seguinte ao último também fica ocupado (limpeza): no modo noite é o próprio dia da saída.
   // Bloqueios (uso próprio/manutenção) não ganham dia de limpeza. Os dias de limpeza ficam em m.limpeza.
-  C.ocupacao = (D, ignorarId, saida) => {
+  C.ocupacao = (D, ignorarId, saida, porDia) => {
     if (saida === undefined) saida = !!(D.precos && D.precos.bloquearSaida);
+    if (porDia === undefined) porDia = C.porDia(D);
     const m = new Map(), lista = (D.reservas || []).filter((r) => r.id !== ignorarId && r.inicio && r.fim);
     m.limpeza = new Set();
-    lista.forEach((r) => { for (let d = r.inicio; d < r.fim; d = C.addDias(d, 1)) m.set(d, r); });
-    if (saida) lista.forEach((r) => { if (r.status !== 'bloqueio' && !m.has(r.fim)) { m.set(r.fim, r); m.limpeza.add(r.fim); } });
+    lista.forEach((r) => { for (let d = r.inicio, u = C.ultimoDia(r.inicio, r.fim, porDia); d <= u; d = C.addDias(d, 1)) m.set(d, r); });
+    if (saida) lista.forEach((r) => {
+      const l = C.addDias(C.ultimoDia(r.inicio, r.fim, porDia), 1);
+      if (r.status !== 'bloqueio' && !m.has(l)) { m.set(l, r); m.limpeza.add(l); }
+    });
     return m;
   };
-  // Primeiro dia que impede a estadia de inicio a fim (ou null se estiver livre). Com o dia da saída bloqueado,
-  // a saída também precisa estar livre (pode cair num bloqueio de uso próprio, que não é de outra reserva).
-  C.conflito = (ocup, inicio, fim, saida) => {
-    for (let d = inicio; d < fim; d = C.addDias(d, 1)) if (ocup.has(d)) return d;
-    if (saida) { const x = ocup.get(fim); if (x && (x.status !== 'bloqueio' || ocup.limpeza.has(fim))) return fim; }
+  // Primeiro dia que impede a estadia de inicio a fim (ou null se estiver livre). Com o dia de limpeza,
+  // o dia seguinte ao último também precisa estar livre (pode cair num bloqueio de uso próprio, que não é de outra reserva).
+  C.conflito = (ocup, inicio, fim, saida, porDia) => {
+    const u = C.ultimoDia(inicio, fim, porDia);
+    for (let d = inicio; d <= u; d = C.addDias(d, 1)) if (ocup.has(d)) return d;
+    if (saida) { const l = C.addDias(u, 1), x = ocup.get(l); if (x && (x.status !== 'bloqueio' || ocup.limpeza.has(l))) return l; }
     return null;
   };
 
   C.orcamento = (D, inicio, fim) => {
     const P = D.precos;
+    // "noites" são os dias cobrados: no modo dia, inclui o dia da saída.
     const noites = [];
-    for (let d = inicio; d < fim; d = C.addDias(d, 1)) noites.push({ data: d, ...C.precoNoite(D, d) });
+    for (let d = inicio, u = C.ultimoDia(inicio, fim, C.porDia(D)); d <= u; d = C.addDias(d, 1)) noites.push({ data: d, ...C.precoNoite(D, d) });
     const n = noites.length;
     let minNoites = P.minNoites || 1;
     noites.forEach((x) => { if (x.periodo && x.periodo.minNoites > minNoites) minNoites = x.periodo.minNoites; });

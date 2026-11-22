@@ -24,15 +24,15 @@ export default rota(async (req, res) => {
   if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return enviar(res, 400, { erro: 'E-mail inválido.' });
 
   const { inicio, fim } = b;
-  if (!DATA.test(inicio || '') || !DATA.test(fim || '') || !(inicio < fim)) return enviar(res, 400, { erro: 'Datas inválidas.' });
+  if (!DATA.test(inicio || '') || !DATA.test(fim || '') || !C.datasValidas(D, inicio, fim)) return enviar(res, 400, { erro: 'Datas inválidas.' });
   if (inicio < hojeBR()) return enviar(res, 400, { erro: 'A data de entrada já passou.' });
   const o = C.orcamento(D, inicio, fim);
   if (o.n > 60) return enviar(res, 400, { erro: 'Para estadias longas, fale com o proprietário.' });
   if (o.consulta) return enviar(res, 400, { erro: 'Estas datas têm valor sob consulta. Fale com o proprietário.' });
-  if (o.n < o.minNoites) return enviar(res, 400, { erro: `A estadia mínima para estas datas é de ${o.minNoites} noites.` });
+  if (o.n < o.minNoites) return enviar(res, 400, { erro: `A estadia mínima para estas datas é de ${C.estadiaTxt(D, o.minNoites)}.` });
 
-  const saida = !!D.precos.bloquearSaida;
-  if (C.conflito(C.ocupacao(D), inicio, fim, saida)) return enviar(res, 409, { erro: 'Estas datas acabaram de ser reservadas. Escolha outras.' });
+  const saida = !!D.precos.bloquearSaida, porDia = C.porDia(D);
+  if (C.conflito(C.ocupacao(D), inicio, fim, saida, porDia)) return enviar(res, 409, { erro: 'Estas datas acabaram de ser reservadas. Escolha outras.' });
 
   const cob = C.cobrancaOnline(D, o, b.modo);
   if (!cob) return enviar(res, 400, { erro: 'Forma de pagamento indisponível.' });
@@ -51,7 +51,7 @@ export default rota(async (req, res) => {
     q`SELECT pg_advisory_xact_lock(7342001)`,
     q.query(`INSERT INTO reservas_online (id, codigo, inicio, fim, status, nome, telefone, email, hospedes, obs, modo, total, valor_cobrado, expira_em)
       SELECT $1, $2, $3, $4, 'aguardando', $5, $6, $7, $8, $9, $10, $11, $12, $13
-      WHERE NOT EXISTS (SELECT 1 FROM reservas_online WHERE ${sobrepoe(saida, '$3', '$4')} AND ${ATIVA})
+      WHERE NOT EXISTS (SELECT 1 FROM reservas_online WHERE ${sobrepoe(saida, '$3', '$4', porDia)} AND ${ATIVA})
       RETURNING id`, [id, codigo, inicio, fim, nome, telefone, email || null, hospedes, obs || null, cob.modo, o.total, cob.valor, expira]),
   ]);
   if (!inseridas.length) return enviar(res, 409, { erro: 'Estas datas acabaram de ser reservadas. Escolha outras.' });

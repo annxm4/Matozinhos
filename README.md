@@ -8,6 +8,12 @@ Site de aluguel do sítio. Hospedado na **Vercel**, com os dados no **Neon** (Po
 - `api/` – funções da Vercel: `login`, `dados` (conteúdo do site), `foto` (fotos), `reservar` (reserva online + link de pagamento), `infinitepay` (aviso de pagamento), `minha-reserva` (consulta do cliente) e `reservas` (reservas online no painel).
 - `lib/reservas.js` – regras da reserva online e integração com o checkout da InfinitePay.
 
+## Forma de cobrança
+
+Em **Preços → Forma de cobrança**:
+- **Por noite** (padrão): sexta a domingo = 2 diárias (sexta e sábado); o domingo fica livre para outra entrada ou para limpeza ("Bloquear o dia da saída").
+- **Por dia**: cada dia do calendário é uma diária, com entrada e saída inclusive. Sexta a domingo = 3 diárias e o domingo fica ocupado; dá para reservar um dia só. "Bloquear dia para limpeza" passa a bloquear o dia seguinte à saída. No contrato, use `{estadia}` (o painel avisa e troca no modelo com um toque).
+
 ## Reserva online (InfinitePay)
 
 1. No painel, aba **Preços → Reserva online**: ligue a opção, informe a InfiniteTag e escolha a cobrança antecipada (sinal %, caução ou nenhuma) e se o cliente pode pagar o total.

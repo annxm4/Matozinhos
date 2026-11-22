@@ -49,7 +49,7 @@ async function painel(req, res) {
       total: Math.max(Number(b.total) || 0, 0), pago: Math.max(Number(b.pago) || 0, 0), forma: String(b.forma || '').trim().slice(0, 120),
     };
     if (!/^[\w-]{4,40}$/.test(String(b.painel))) return enviar(res, 400, { erro: 'Reserva inválida.' });
-    if (!DATA.test(x.inicio || '') || !DATA.test(x.fim || '') || !(x.inicio < x.fim)) return enviar(res, 400, { erro: 'Datas inválidas.' });
+    if (!DATA.test(x.inicio || '') || !DATA.test(x.fim || '') || !C.datasValidas(D, x.inicio, x.fim)) return enviar(res, 400, { erro: 'Datas inválidas.' });
     if (x.nome.length < 3) return enviar(res, 400, { erro: 'Informe o nome do hóspede.' });
     if (!(x.total > 0)) return enviar(res, 400, { erro: 'Informe o valor total da locação.' });
     try {

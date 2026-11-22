@@ -28,7 +28,7 @@
     if (S.capacidade) fatos.push(['Capacidade', S.capacidade]);
     if (S.checkin) fatos.push(['Entrada', S.checkin]);
     if (S.checkout) fatos.push(['Saída', S.checkout]);
-    if (D.precos.minNoites > 1) fatos.push(['Estadia mínima', D.precos.minNoites + ' noites']);
+    if (D.precos.minNoites > 1) fatos.push(['Estadia mínima', C.estadiaTxt(D, D.precos.minNoites)]);
     S.comodidades.slice(0, Math.max(0, 4 - fatos.length)).forEach((c) => fatos.push([c.icone, c.nome]));
     $('#fatos').innerHTML = fatos.map(([a, b]) => `<li><span>${esc(a)}</span><strong>${esc(b)}</strong></li>`).join('');
 
@@ -101,11 +101,12 @@
     const [y, m] = hoje.split('-').map(Number);
     return (base.y - y) * 12 + (base.m - m);
   }
-  // Um dia pode ser saída se todas as noites desde a entrada estiverem livres
-  // (e o próprio dia, quando o dia da saída fica bloqueado para limpeza).
+  // Um dia pode ser saída se todos os dias da estadia estiverem livres (e o dia de limpeza, quando ligado).
+  // Na cobrança por dia, tocar de novo no dia de entrada escolhe um dia só.
   function podeSair(d) {
-    if (!ci || co || d <= ci) return false;
-    return !C.conflito(ocup, ci, d, D.precos.bloquearSaida);
+    const porDia = C.porDia(D);
+    if (!ci || co || d < ci || (d === ci && !porDia)) return false;
+    return !C.conflito(ocup, ci, d, D.precos.bloquearSaida, porDia);
   }
   function escolher(d) {
     if (ci && !co && podeSair(d)) co = d;
@@ -161,7 +162,7 @@
     if (!co) {
       el.innerHTML = `<h3>Sua reserva</h3>
         <dl><dt>Entrada</dt><dd>${C.dataLonga(ci)}</dd></dl>
-        <p class="dica">Agora escolha o dia de saída.</p>
+        <p class="dica">Agora escolha o dia de saída.${C.porDia(D) ? ' Para um dia só, toque de novo no mesmo dia.' : ''}</p>
         <button type="button" class="link" id="limpar">Limpar seleção</button>${extras()}`;
       $('#limpar').onclick = limpar;
       return;
@@ -177,13 +178,14 @@
     const msg = [
       `Olá! Gostaria de reservar o ${D.site.nome}.`,
       `Entrada: ${C.dataLonga(ci)}`,
-      `Saída: ${C.dataLonga(co)} (${o.n} noite${o.n > 1 ? 's' : ''})`,
+      `Saída: ${C.dataLonga(co)} (${C.estadiaTxt(D, o.n)})`,
       o.consulta ? '' : `Valor no site: ${C.moeda(o.total)}`,
     ].filter(Boolean).join('\n');
     el.innerHTML = `<h3>Sua reserva</h3>
       <dl><dt>Entrada</dt><dd>${C.dataLonga(ci)}</dd><dt>Saída</dt><dd>${C.dataLonga(co)}</dd>
-      <dt>Estadia</dt><dd>${o.n} noite${o.n > 1 ? 's' : ''}</dd></dl>
-      ${curto ? `<p class="aviso">Para estas datas a estadia mínima é de ${o.minNoites} noites.</p>` : ''}
+      <dt>Estadia</dt><dd>${C.estadiaTxt(D, o.n)}</dd></dl>
+      ${curto ? `<p class="aviso">Para estas datas a estadia mínima é de ${C.estadiaTxt(D, o.minNoites)}.</p>` : ''}
+      ${C.porDia(D) ? '<p class="dica">A cobrança é por dia: o dia da entrada e o dia da saída contam como diárias inteiras.</p>' : ''}
       ${o.consulta ? '<p class="dica">Valor sob consulta para estas datas.</p>'
         : `<ul class="linhas">${linhas}</ul><p class="total"><span>Total</span><strong>${C.moeda(o.total)}</strong></p>`}
       ${P.caucao > 0 ? `<p class="dica">Caução de ${C.moeda(P.caucao)}, devolvida na saída.</p>` : ''}
@@ -201,7 +203,7 @@
   const podeOnline = (o, curto) => D.precos.online && D.precos.online.ativo && !o.consulta && !curto && C.modosOnline(D, o).length > 0;
   function abrirReservar(o) {
     const dlg = $('#dlgReservar');
-    $('#rvDatas').textContent = `${C.dataLonga(ci)} → ${C.dataLonga(co)} · ${o.n} noite${o.n > 1 ? 's' : ''} · ${C.moeda(o.total)}`;
+    $('#rvDatas').textContent = `${C.dataLonga(ci)} → ${C.dataLonga(co)} · ${C.estadiaTxt(D, o.n)} · ${C.moeda(o.total)}`;
     const modos = C.modosOnline(D, o);
     $('#rvModos').innerHTML = '<legend>Como prefere pagar?</legend>' + modos.map((m, i) => `
       <label class="modo"><input type="radio" name="rvModo" value="${m.modo}" ${i === 0 ? 'checked' : ''}>
@@ -250,9 +252,9 @@
 
   function extras() {
     const P = D.precos, x = [];
-    if (P.semanal > 0) x.push(`Pacote de 7 noites: ${C.moeda(P.semanal)}`);
+    if (P.semanal > 0) x.push(`Pacote de 7 ${C.unidade(D, 7)}: ${C.moeda(P.semanal)}`);
     if (P.limpeza > 0) x.push(`Taxa de limpeza: ${C.moeda(P.limpeza)}`);
-    if (P.minNoites > 1) x.push(`Estadia mínima: ${P.minNoites} noites`);
+    if (P.minNoites > 1) x.push(`Estadia mínima: ${C.estadiaTxt(D, P.minNoites)}`);
     return x.length ? `<ul class="extras">${x.map((t) => `<li>${t}</li>`).join('')}</ul>` : '';
   }
   function limpar() { ci = co = null; agenda(); resumo(); }

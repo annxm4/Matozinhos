@@ -55,7 +55,7 @@
         <dt>Código</dt><dd><b class="mr-cod">${esc(r.codigo)}</b></dd>
         <dt>Entrada</dt><dd>${C.dataLonga(r.inicio)}${S.checkin ? ` · ${esc(S.checkin)}` : ''}</dd>
         <dt>Saída</dt><dd>${C.dataLonga(r.fim)}${S.checkout ? ` · ${esc(S.checkout)}` : ''}</dd>
-        <dt>Estadia</dt><dd>${r.noites} noite${r.noites > 1 ? 's' : ''}${r.hospedes ? ` · ${r.hospedes} pessoas` : ''}</dd>
+        <dt>Estadia</dt><dd>${esc(r.estadia || `${r.noites} noite${r.noites > 1 ? 's' : ''}`)}${r.hospedes ? ` · ${r.hospedes} pessoas` : ''}</dd>
         <dt>Valor da estadia</dt><dd>${C.moeda(r.total)}</dd>
         <dt>${MODO[r.modo]} online</dt><dd>${C.moeda(r.valorCobrado)}</dd>
         <dt>Pago</dt><dd>${C.moeda(r.valorPago)}${pg}</dd>
